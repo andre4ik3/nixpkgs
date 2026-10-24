@@ -746,6 +746,8 @@ with pkgs;
         ;
     };
 
+  finalizeModuleHashes = args: callPackage ../os-specific/linux/kmod/finalize-module-hashes.nix args;
+
   mkBinaryCache = callPackage ../build-support/binary-cache { };
 
   mkProtonBinDerivation = callPackage ../build-support/proton/mk-proton-bin-derivation.nix { };
