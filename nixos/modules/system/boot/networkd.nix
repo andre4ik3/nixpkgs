@@ -424,6 +424,7 @@ let
             "vcan"
             "vxcan"
             "wireguard"
+            "amneziawg"
             "nlmon"
             "fou"
             "xfrm"
@@ -835,6 +836,38 @@ let
           (assertRange "FirewallMark" 1 4294967295)
           (assertInt "RouteMetric")
           (assertRange "RouteMetric" 0 4294967295)
+        ];
+
+        sectionAmneziaWG = checkUnitConfig "AmneziaWG" [
+          (assertKeyIsSystemdCredential "HeaderProtectionKey")
+          (assertOnlyFields [
+            "Jc"
+            "Jmin"
+            "Jmax"
+            "S1"
+            "S2"
+            "S3"
+            "S4"
+            "H1"
+            "H2"
+            "H3"
+            "H4"
+            "I1"
+            "I2"
+            "I3"
+            "I4"
+            "I5"
+            "HeaderProtectionKey"
+            "HeaderProtectionKeyFile"
+            "ContentPaddingAddition"
+            "RekeyAfterTime"
+            "RekeyTimeout"
+            "RejectAfterTime"
+            "KeepaliveTimeout"
+            "MaxHandshakeAttempts"
+            "RandomTrailers"
+            "DisableCookies"
+          ])
         ];
 
         # NOTE Check whether the key starts with an @, in which case it is
@@ -2918,6 +2951,25 @@ let
         Use `PrivateKeyFile` instead of
         `PrivateKey`: the nix store is
         world-readable.
+      '';
+    };
+
+    amneziawgConfig = mkOption {
+      default = { };
+      example = {
+        Jc = 5;
+        Jmin = 10;
+        Jmax = 42;
+        H1 = "100-200";
+      };
+      type = types.addCheck (types.attrsOf unitOption) check.netdev.sectionAmneziaWG;
+      description = ''
+        Each attribute in this set specifies an option in the
+        `[AmneziaWG]` section of the unit. Requires a systemd package with
+        AmneziaWG 3.1 support. Common interface and peer settings use
+        `wireguardConfig` and `wireguardPeers`.
+        Use `HeaderProtectionKeyFile` or a credential reference for
+        `HeaderProtectionKey`: the nix store is world-readable.
       '';
     };
 
