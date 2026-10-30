@@ -129,6 +129,10 @@ in
       [WireGuard]
       ${attrsToSection def.wireguardConfig}
     ''
+    + optionalString (def.amneziawgConfig != { }) ''
+      [AmneziaWG]
+      ${attrsToSection def.amneziawgConfig}
+    ''
     + flip concatMapStrings def.wireguardPeers (x: ''
       [WireGuardPeer]
       ${attrsToSection x}
