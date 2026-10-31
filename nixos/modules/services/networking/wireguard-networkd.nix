@@ -48,7 +48,7 @@ let
     name: interface:
     nameValuePair "40-${name}" {
       netdevConfig = removeNulls {
-        Kind = "wireguard";
+        Kind = interface.type;
         Name = name;
         MTUBytes = interface.mtu;
       };
@@ -60,6 +60,7 @@ let
         RouteMetric = interface.metric;
       };
       wireguardPeers = map (generateWireguardPeer name) interface.peers;
+      amneziawgConfig = lib.optionalAttrs (interface.type == "amneziawg") interface.extraOptions;
     };
 
   generateWireguardPeer =
@@ -200,10 +201,6 @@ in
           {
             assertion = interface.interfaceNamespace == null;
             message = "networking.wireguard.interfaces.${name}.interfaceNamespace cannot be used with networkd.";
-          }
-          {
-            assertion = interface.type == "wireguard";
-            message = "networking.wireguard.interfaces.${name}.type value must be \"wireguard\" when used with networkd.";
           }
         ]
         ++ flip concatMap interface.ips (ip: [

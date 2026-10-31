@@ -23,7 +23,8 @@ let
       basic = callTest ./basic.nix;
       amneziawg = callTest ./amneziawg.nix;
       namespaces = callTest ./namespaces.nix;
-      networkd = callTest ./networkd.nix;
+      networkd = args: callTest ./networkd.nix ({ amneziawg = false; } // args);
+      amneziawg-networkd = args: callTest ./networkd.nix ({ amneziawg = true; } // args);
       wg-quick = args: callTest ./wg-quick.nix ({ nftables = false; } // args);
       wg-quick-nftables = args: callTest ./wg-quick.nix ({ nftables = true; } // args);
       amneziawg-quick = args: callTest ./amneziawg-quick.nix ({ nftables = false; } // args);

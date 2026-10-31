@@ -1,0 +1,19 @@
+Subject: [PATCH] network: match WireGuard IPv6LL handling for AmneziaWG on v262
+
+Systemd v262 disables IPv6LL for WireGuard because the driver resets address
+generation on link-up. Apply the same rule to the AmneziaWG backport. Newer
+systemd handles this reset and no longer needs the exception.
+
+---
+diff --git a/src/network/networkd-ipv6ll.c b/src/network/networkd-ipv6ll.c
+--- a/src/network/networkd-ipv6ll.c
++++ b/src/network/networkd-ipv6ll.c
+@@ -33,7 +33,7 @@
+         if (link->iftype == ARPHRD_CAN)
+                 return false;
+ 
+-        if (STRPTR_IN_SET(link->kind, "vrf", "wireguard", "ipip", "gre", "sit", "vti", "nlmon"))
++        if (STRPTR_IN_SET(link->kind, "vrf", "wireguard", "amneziawg", "ipip", "gre", "sit", "vti", "nlmon"))
+                 return false;
+ 
+         if (link->network->bond)
