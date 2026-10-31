@@ -236,6 +236,10 @@ let
           };
           description = ''
             Extra options to append to the interface section. Can be used to define AmneziaWG-specific options.
+
+            With the networkd backend, these options are written to the
+            `[AmneziaWG]` section for AmneziaWG interfaces. This requires a
+            systemd package with AmneziaWG 3.1 support.
           '';
         };
       };

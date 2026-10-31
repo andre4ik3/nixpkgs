@@ -1,0 +1,1097 @@
+From 50382e5afe568d4ae2d280cb970246a32039a835 Mon Sep 17 00:00:00 2001
+From: andre4ik3 <andre4ik3@fastmail.com>
+Date: Fri, 30 Oct 2026 22:58:01 +0000
+Subject: [PATCH] network: add AmneziaWG support
+
+Assisted-by: GPT-6.1-Sol (Codex)
+---
+diff --git a/man/systemd.netdev.xml b/man/systemd.netdev.xml
+index 923ab57586..cd4c0835eb 100644
+--- a/man/systemd.netdev.xml
++++ b/man/systemd.netdev.xml
+@@ -186,6 +186,9 @@
+           <row><entry><varname>wireguard</varname></entry>
+           <entry>WireGuard Secure Network Tunnel.</entry></row>
+ 
++          <row><entry><varname>amneziawg</varname></entry>
++          <entry>An AmneziaWG secure network tunnel. Requires the AmneziaWG kernel module.</entry></row>
++
+           <row><entry><varname>nlmon</varname></entry>
+           <entry>A Netlink monitor device. Use an nlmon device when you want to monitor system Netlink messages.</entry></row>
+ 
+@@ -2062,8 +2065,8 @@ Ports=eth2</programlisting>
+   <refsect1>
+     <title>[WireGuard] Section Options</title>
+ 
+-    <para>The [WireGuard] section accepts the following
+-    keys:</para>
++    <para>The [WireGuard] section applies to netdevs of kind <literal>wireguard</literal> and
++    <literal>amneziawg</literal>, and accepts the following keys:</para>
+ 
+     <variablelist class='network-directives'>
+       <varlistentry>
+@@ -2152,11 +2155,129 @@ Ports=eth2</programlisting>
+     </variablelist>
+   </refsect1>
+ 
++  <refsect1>
++    <title>[AmneziaWG] Section Options</title>
++
++    <para>The [AmneziaWG] section applies to netdevs of kind <literal>amneziawg</literal>. It configures
++    the obfuscation settings of the AmneziaWG 3.1 kernel module. Common interface and peer settings use
++    the [WireGuard] and [WireGuardPeer] sections. Userspace implementations are not supported.</para>
++
++    <para>Unspecified numeric and boolean settings are reset to the kernel defaults when the
++    configuration is applied, including on reload. Unspecified signature strings are cleared.
++    Removing a header protection key requires recreating the interface, as the kernel module
++    does not support disabling header protection on an existing interface.</para>
++
++    <variablelist class='network-directives'>
++      <varlistentry>
++        <term><varname>Jc=</varname></term>
++        <term><varname>Jmin=</varname></term>
++        <term><varname>Jmax=</varname></term>
++        <listitem>
++          <para>Set the number of junk packets sent before a handshake initiation, and their minimum
++          and maximum sizes in bytes, respectively. Each takes an integer in the range 0…65535.
++          <varname>Jmin=</varname> must not exceed <varname>Jmax=</varname>.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++      <varlistentry>
++        <term><varname>S1=</varname></term>
++        <term><varname>S2=</varname></term>
++        <term><varname>S3=</varname></term>
++        <term><varname>S4=</varname></term>
++        <listitem>
++          <para>Set the padding sizes in bytes for handshake initiation, handshake response, cookie
++          reply, and transport packets, respectively. Each takes an integer in the range 0…65535.
++          All four values must be at least 12 when <varname>HeaderProtectionKey=</varname> or
++          <varname>HeaderProtectionKeyFile=</varname> is specified.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++      <varlistentry>
++        <term><varname>H1=</varname></term>
++        <term><varname>H2=</varname></term>
++        <term><varname>H3=</varname></term>
++        <term><varname>H4=</varname></term>
++        <listitem>
++          <para>Set the message type identifiers for handshake initiation, handshake response, cookie
++          reply, and transport packets, respectively. Each takes an integer in the range 0…4294967295,
++          or an inclusive range of such integers separated by a hyphen. The four ranges must not
++          overlap. The kernel defaults are 1, 2, 3, and 4, respectively.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++      <varlistentry>
++        <term><varname>I1=</varname></term>
++        <term><varname>I2=</varname></term>
++        <term><varname>I3=</varname></term>
++        <term><varname>I4=</varname></term>
++        <term><varname>I5=</varname></term>
++        <listitem>
++          <para>Set the five custom protocol signature strings sent before a handshake initiation.
++          Each takes an AmneziaWG packet specification, for example <literal>&lt;b 0x01020304&gt;&lt;r 16&gt;</literal>.
++          The kernel module interprets these strings.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++      <varlistentry>
++        <term><varname>HeaderProtectionKey=</varname></term>
++        <listitem>
++          <para>Sets the Base64 encoded 32-byte header protection key. This option honors the
++          <literal>@</literal> credential prefix in the same way as <varname>PrivateKey=</varname> in
++          the [WireGuard] section. It is recommended to store this secret in an encrypted credential.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++      <varlistentry>
++        <term><varname>HeaderProtectionKeyFile=</varname></term>
++        <listitem>
++          <para>Takes an absolute path to a file containing the Base64 encoded header protection key.
++          Overrides <varname>HeaderProtectionKey=</varname>. The file must be readable by
++          <literal>systemd-network</literal>. An <constant>AF_UNIX</constant> stream socket is also
++          accepted, as for <varname>PrivateKeyFile=</varname> in the [WireGuard] section.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++      <varlistentry>
++        <term><varname>ContentPaddingAddition=</varname></term>
++        <term><varname>RekeyAfterTime=</varname></term>
++        <term><varname>RekeyTimeout=</varname></term>
++        <term><varname>RejectAfterTime=</varname></term>
++        <term><varname>KeepaliveTimeout=</varname></term>
++        <term><varname>MaxHandshakeAttempts=</varname></term>
++        <listitem>
++          <para>Set the additional content padding in bytes, time before rekeying, handshake retry
++          timeout, key rejection timeout, keepalive timeout, and maximum handshake attempts,
++          respectively. Times are in seconds. Each takes an integer in the range 0…65535, or an
++          inclusive range of such integers separated by a hyphen. The kernel selects values within
++          the specified ranges.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++      <varlistentry>
++        <term><varname>RandomTrailers=</varname></term>
++        <term><varname>DisableCookies=</varname></term>
++        <listitem>
++          <para>Take boolean values. <varname>RandomTrailers=</varname> enables random transport packet
++          trailer sizes. <varname>DisableCookies=</varname> disables sending cookie replies.</para>
++
++          <xi:include href="version-info.xml" xpointer="v263"/>
++        </listitem>
++      </varlistentry>
++    </variablelist>
++  </refsect1>
++
+   <refsect1>
+     <title>[WireGuardPeer] Section Options</title>
+ 
+-    <para>The [WireGuardPeer] section accepts the following
+-    keys:</para>
++    <para>The [WireGuardPeer] section applies to netdevs of kind <literal>wireguard</literal> and
++    <literal>amneziawg</literal>, and accepts the following keys:</para>
+ 
+     <variablelist class='network-directives'>
+       <varlistentry>
+@@ -2261,6 +2382,9 @@ Ports=eth2</programlisting>
+           disabled. By default or when unspecified, this option is off.
+           Most users will not need this.</para>
+ 
++          <para>For netdevs of kind <literal>amneziawg</literal>, an inclusive range of intervals
++          separated by a hyphen is also accepted, for example <literal>20-30</literal>.</para>
++
+           <xi:include href="version-info.xml" xpointer="v237"/>
+         </listitem>
+       </varlistentry>
+diff --git a/src/libsystemd/sd-netlink/netlink-types-genl.c b/src/libsystemd/sd-netlink/netlink-types-genl.c
+index 84eed0b145..ac3106774d 100644
+--- a/src/libsystemd/sd-netlink/netlink-types-genl.c
++++ b/src/libsystemd/sd-netlink/netlink-types-genl.c
+@@ -1,5 +1,6 @@
+ /* SPDX-License-Identifier: LGPL-2.1-or-later */
+ 
++#include <linux/amneziawg.h>
+ #include <linux/batman_adv.h>
+ #include <linux/ethtool_netlink_generated.h>
+ #include <linux/fou.h>
+@@ -302,8 +303,56 @@ static const NLAPolicy genl_wireguard_policies[] = {
+         [WGDEVICE_A_PEERS]       = BUILD_POLICY_NESTED(genl_wireguard_peer),
+ };
+ 
++/***************** genl amneziawg type systems *****************/
++static const NLAPolicy genl_amneziawg_peer_policies[] = {
++        [AWGPEER_A_PUBLIC_KEY]                    = BUILD_POLICY_WITH_SIZE(BINARY, AWG_KEY_LEN),
++        [AWGPEER_A_FLAGS]                         = BUILD_POLICY(U32),
++        [AWGPEER_A_PRESHARED_KEY]                 = BUILD_POLICY_WITH_SIZE(BINARY, AWG_KEY_LEN),
++        [AWGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL] = BUILD_POLICY(U32),
++        [AWGPEER_A_ENDPOINT]                      = BUILD_POLICY(SOCKADDR),
++        [AWGPEER_A_ALLOWEDIPS]                    = BUILD_POLICY_NESTED(genl_wireguard_allowedip),
++};
++
++DEFINE_POLICY_SET(genl_amneziawg_peer);
++
++static const NLAPolicy genl_amneziawg_policies[]       = {
++        [AWGDEVICE_A_IFINDEX]                          = BUILD_POLICY(U32),
++        [AWGDEVICE_A_IFNAME]                           = BUILD_POLICY_WITH_SIZE(STRING, IFNAMSIZ-1),
++        [AWGDEVICE_A_FLAGS]                            = BUILD_POLICY(U32),
++        [AWGDEVICE_A_PRIVATE_KEY]                      = BUILD_POLICY_WITH_SIZE(BINARY, AWG_KEY_LEN),
++        [AWGDEVICE_A_LISTEN_PORT]                      = BUILD_POLICY(U16),
++        [AWGDEVICE_A_FWMARK]                           = BUILD_POLICY(U32),
++        [AWGDEVICE_A_PEERS]                            = BUILD_POLICY_NESTED(genl_amneziawg_peer),
++        [AWGDEVICE_A_JC]                               = BUILD_POLICY(U16),
++        [AWGDEVICE_A_JMIN]                             = BUILD_POLICY(U16),
++        [AWGDEVICE_A_JMAX]                             = BUILD_POLICY(U16),
++        [AWGDEVICE_A_S1]                               = BUILD_POLICY(U16),
++        [AWGDEVICE_A_S2]                               = BUILD_POLICY(U16),
++        [AWGDEVICE_A_H1]                               = BUILD_POLICY(U64),
++        [AWGDEVICE_A_H2]                               = BUILD_POLICY(U64),
++        [AWGDEVICE_A_H3]                               = BUILD_POLICY(U64),
++        [AWGDEVICE_A_H4]                               = BUILD_POLICY(U64),
++        [AWGDEVICE_A_S3]                               = BUILD_POLICY(U16),
++        [AWGDEVICE_A_S4]                               = BUILD_POLICY(U16),
++        [AWGDEVICE_A_I1]                               = BUILD_POLICY(STRING),
++        [AWGDEVICE_A_I2]                               = BUILD_POLICY(STRING),
++        [AWGDEVICE_A_I3]                               = BUILD_POLICY(STRING),
++        [AWGDEVICE_A_I4]                               = BUILD_POLICY(STRING),
++        [AWGDEVICE_A_I5]                               = BUILD_POLICY(STRING),
++        [AWGDEVICE_A_HEADER_PROTECTION_KEY]            = BUILD_POLICY_WITH_SIZE(BINARY, AWG_KEY_LEN),
++        [AWGDEVICE_A_CONTENT_PADDING_ADDITION]         = BUILD_POLICY(U32),
++        [AWGDEVICE_A_REKEY_AFTER_TIME]                 = BUILD_POLICY(U32),
++        [AWGDEVICE_A_REKEY_TIMEOUT]                    = BUILD_POLICY(U32),
++        [AWGDEVICE_A_REJECT_AFTER_TIME]                = BUILD_POLICY(U32),
++        [AWGDEVICE_A_KEEPALIVE_TIMEOUT]                = BUILD_POLICY(U32),
++        [AWGDEVICE_A_MAX_HANDSHAKE_ATTEMPTS]           = BUILD_POLICY(U32),
++        [AWGDEVICE_A_RANDOM_TRAILERS]                  = BUILD_POLICY(U8),
++        [AWGDEVICE_A_DISABLE_COOKIES]                  = BUILD_POLICY(U8),
++};
++
+ /***************** genl families *****************/
+ static const NLAPolicySetUnionElement genl_policy_set_union_elements[] = {
++        BUILD_UNION_ELEMENT_BY_STRING(AWG_GENL_NAME,                genl_amneziawg),
+         BUILD_UNION_ELEMENT_BY_STRING(CTRL_GENL_NAME,               genl_ctrl),
+         BUILD_UNION_ELEMENT_BY_STRING(BATADV_NL_NAME,               genl_batadv),
+         BUILD_UNION_ELEMENT_BY_STRING(ETHTOOL_GENL_NAME,            genl_ethtool),
+diff --git a/src/network/netdev/netdev-gperf.gperf b/src/network/netdev/netdev-gperf.gperf
+index 70af349108..69179a9281 100644
+--- a/src/network/netdev/netdev-gperf.gperf
++++ b/src/network/netdev/netdev-gperf.gperf
+@@ -254,6 +254,32 @@ VRF.Table,                                config_parse_vrf_table,
+ BareUDP.DestinationPort,                  config_parse_ip_port,                           0,                             offsetof(BareUDP, dest_port)
+ BareUDP.MinSourcePort,                    config_parse_ip_port,                           0,                             offsetof(BareUDP, min_port)
+ BareUDP.EtherType,                        config_parse_bare_udp_iftype,                   0,                             offsetof(BareUDP, iftype)
++AmneziaWG.Jc,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_JC,                         0
++AmneziaWG.Jmin,                           config_parse_amneziawg_parameter,               AWGDEVICE_A_JMIN,                       0
++AmneziaWG.Jmax,                           config_parse_amneziawg_parameter,               AWGDEVICE_A_JMAX,                       0
++AmneziaWG.S1,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_S1,                         0
++AmneziaWG.S2,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_S2,                         0
++AmneziaWG.S3,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_S3,                         0
++AmneziaWG.S4,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_S4,                         0
++AmneziaWG.H1,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_H1,                         0
++AmneziaWG.H2,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_H2,                         0
++AmneziaWG.H3,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_H3,                         0
++AmneziaWG.H4,                             config_parse_amneziawg_parameter,               AWGDEVICE_A_H4,                         0
++AmneziaWG.ContentPaddingAddition,         config_parse_amneziawg_parameter,               AWGDEVICE_A_CONTENT_PADDING_ADDITION,   0
++AmneziaWG.RekeyAfterTime,                 config_parse_amneziawg_parameter,               AWGDEVICE_A_REKEY_AFTER_TIME,           0
++AmneziaWG.RekeyTimeout,                   config_parse_amneziawg_parameter,               AWGDEVICE_A_REKEY_TIMEOUT,              0
++AmneziaWG.RejectAfterTime,                config_parse_amneziawg_parameter,               AWGDEVICE_A_REJECT_AFTER_TIME,          0
++AmneziaWG.KeepaliveTimeout,               config_parse_amneziawg_parameter,               AWGDEVICE_A_KEEPALIVE_TIMEOUT,          0
++AmneziaWG.MaxHandshakeAttempts,           config_parse_amneziawg_parameter,               AWGDEVICE_A_MAX_HANDSHAKE_ATTEMPTS,     0
++AmneziaWG.RandomTrailers,                 config_parse_amneziawg_parameter,               AWGDEVICE_A_RANDOM_TRAILERS,            0
++AmneziaWG.DisableCookies,                 config_parse_amneziawg_parameter,               AWGDEVICE_A_DISABLE_COOKIES,            0
++AmneziaWG.I1,                             config_parse_string,                            0,                                      offsetof(Wireguard, amnezia_signatures[0])
++AmneziaWG.I2,                             config_parse_string,                            0,                                      offsetof(Wireguard, amnezia_signatures[1])
++AmneziaWG.I3,                             config_parse_string,                            0,                                      offsetof(Wireguard, amnezia_signatures[2])
++AmneziaWG.I4,                             config_parse_string,                            0,                                      offsetof(Wireguard, amnezia_signatures[3])
++AmneziaWG.I5,                             config_parse_string,                            0,                                      offsetof(Wireguard, amnezia_signatures[4])
++AmneziaWG.HeaderProtectionKey,            config_parse_wireguard_private_key,             0,                                      0
++AmneziaWG.HeaderProtectionKeyFile,        config_parse_wireguard_private_key_file,        0,                                      0
+ WireGuard.FirewallMark,                   config_parse_unsigned,                          0,                             offsetof(Wireguard, fwmark)
+ WireGuard.FwMark,                         config_parse_unsigned,                          0,                             offsetof(Wireguard, fwmark) /* deprecated */
+ WireGuard.ListenPort,                     config_parse_wireguard_listen_port,             0,                             offsetof(Wireguard, port)
+diff --git a/src/network/netdev/netdev.c b/src/network/netdev/netdev.c
+index 3262c3c795..654c4df269 100644
+--- a/src/network/netdev/netdev.c
++++ b/src/network/netdev/netdev.c
+@@ -54,6 +54,7 @@
+ #include "xfrm.h"
+ 
+ const NetDevVTable * const netdev_vtable[_NETDEV_KIND_MAX] = {
++        [NETDEV_KIND_AMNEZIAWG] = &amneziawg_vtable,
+         [NETDEV_KIND_BAREUDP]   = &bare_udp_vtable,
+         [NETDEV_KIND_BATADV]    = &batadv_vtable,
+         [NETDEV_KIND_BOND]      = &bond_vtable,
+@@ -95,6 +96,7 @@ const NetDevVTable * const netdev_vtable[_NETDEV_KIND_MAX] = {
+ };
+ 
+ static const char* const netdev_kind_table[_NETDEV_KIND_MAX] = {
++        [NETDEV_KIND_AMNEZIAWG] = "amneziawg",
+         [NETDEV_KIND_BAREUDP]   = "bareudp",
+         [NETDEV_KIND_BATADV]    = "batadv",
+         [NETDEV_KIND_BOND]      = "bond",
+diff --git a/src/network/netdev/netdev.h b/src/network/netdev/netdev.h
+index be8a05b70d..d526cd6b67 100644
+--- a/src/network/netdev/netdev.h
++++ b/src/network/netdev/netdev.h
+@@ -13,6 +13,7 @@
+ #define NETDEV_COMMON_SECTIONS "Match\0NetDev\0"
+ /* This is the list of known sections. We need to ignore them in the initial parsing phase. */
+ #define NETDEV_OTHER_SECTIONS                     \
++        "-AmneziaWG\0"                            \
+         "-BareUDP\0"                              \
+         "-BatmanAdvanced\0"                       \
+         "-Bond\0"                                 \
+@@ -45,6 +46,7 @@
+         "-Xfrm\0"
+ 
+ typedef enum NetDevKind {
++        NETDEV_KIND_AMNEZIAWG,
+         NETDEV_KIND_BAREUDP,
+         NETDEV_KIND_BATADV,
+         NETDEV_KIND_BOND,
+diff --git a/src/network/netdev/wireguard.c b/src/network/netdev/wireguard.c
+index d02c5305b7..e47c7c164d 100644
+--- a/src/network/netdev/wireguard.c
++++ b/src/network/netdev/wireguard.c
+@@ -186,7 +186,13 @@ static int wireguard_set_peer_one(NetDev *netdev, sd_netlink_message *message, c
+                 if (r < 0)
+                         goto cancel;
+ 
+-                r = sd_netlink_message_append_u16(message, WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL, peer->persistent_keepalive_interval);
++                if (netdev->kind == NETDEV_KIND_AMNEZIAWG)
++                        r = sd_netlink_message_append_u32(message, AWGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL,
++                                                         (uint32_t) peer->persistent_keepalive_interval_max << 16 |
++                                                         peer->persistent_keepalive_interval);
++                else
++                        r = sd_netlink_message_append_u16(message, WGPEER_A_PERSISTENT_KEEPALIVE_INTERVAL,
++                                                         peer->persistent_keepalive_interval);
+                 if (r < 0)
+                         goto cancel;
+ 
+@@ -230,23 +236,109 @@ cancel:
+         return 0;
+ }
+ 
++static int amneziawg_append_parameters(Wireguard *w, sd_netlink_message *message) {
++        int r;
++
++        for (unsigned i = AWGDEVICE_A_JC; i <= AWGDEVICE_A_MAX; i++) {
++                if (i == AWGDEVICE_A_PEER || (i >= AWGDEVICE_A_I1 && i <= AWGDEVICE_A_HEADER_PROTECTION_KEY))
++                        continue;
++
++                uint64_t value = w->amnezia_parameters[i];
++
++                if (i >= AWGDEVICE_A_H1 && i <= AWGDEVICE_A_H4)
++                        r = sd_netlink_message_append_u64(message, i, value);
++                else if (IN_SET(i, AWGDEVICE_A_RANDOM_TRAILERS, AWGDEVICE_A_DISABLE_COOKIES))
++                        r = sd_netlink_message_append_u8(message, i, value);
++                else if (i >= AWGDEVICE_A_CONTENT_PADDING_ADDITION && i <= AWGDEVICE_A_MAX_HANDSHAKE_ATTEMPTS)
++                        r = sd_netlink_message_append_u32(message, i, value);
++                else
++                        r = sd_netlink_message_append_u16(message, i, value);
++                if (r < 0)
++                        return r;
++        }
++
++        if (w->header_protection_key_set) {
++                r = sd_netlink_message_append_data(message, AWGDEVICE_A_HEADER_PROTECTION_KEY,
++                                                   w->header_protection_key, sizeof(w->header_protection_key));
++                if (r < 0)
++                        return r;
++        }
++
++        return 0;
++}
++
++static int wireguard_set_interface_handler(sd_netlink *rtnl, sd_netlink_message *message, NetDev *netdev) {
++        int r;
++
++        if (!netdev_is_managed(netdev))
++                return 0;
++
++        r = sd_netlink_message_get_errno(message);
++        if (r < 0) {
++                log_netdev_warning_errno(netdev, r, "Failed to configure %s interface: %m",
++                                         netdev_kind_to_string(netdev->kind));
++                netdev_enter_failed(netdev);
++        }
++
++        return 0;
++}
++
++static int amneziawg_set_signatures(Wireguard *w) {
++        NetDev *netdev = NETDEV(w);
++        int r;
++
++        /* Each CPS string needs its own message: several valid signatures may exceed one page. */
++        FOREACH_ELEMENT(signature, w->amnezia_signatures) {
++                _cleanup_(sd_netlink_message_unrefp) sd_netlink_message *message = NULL;
++
++                r = sd_genl_message_new(netdev->manager->genl, AWG_GENL_NAME, AWG_CMD_SET_DEVICE, &message);
++                if (r < 0)
++                        return r;
++
++                r = sd_netlink_message_append_string(message, AWGDEVICE_A_IFNAME, netdev->ifname);
++                if (r < 0)
++                        return r;
++
++                r = sd_netlink_message_append_string(message, AWGDEVICE_A_I1 + (signature - w->amnezia_signatures),
++                                                      *signature ?: "");
++                if (r < 0)
++                        return r;
++
++                r = netlink_call_async(netdev->manager->genl, NULL, message, wireguard_set_interface_handler,
++                                       netdev_destroy_callback, netdev);
++                if (r < 0)
++                        return r;
++
++                netdev_ref(netdev);
++        }
++
++        return 0;
++}
++
+ static int wireguard_set_interface(NetDev *netdev) {
+         _cleanup_(sd_netlink_message_unrefp) sd_netlink_message *message = NULL;
+         WireguardIPmask *mask_start = NULL;
+         bool sent_once = false;
+-        uint32_t serial;
+         Wireguard *w = WIREGUARD(netdev);
+         int r;
+ 
+         if (!netdev_is_managed(netdev))
+                 return 0; /* Already detached, due to e.g. reloading .netdev files. */
+ 
++        if (netdev->kind == NETDEV_KIND_AMNEZIAWG) {
++                r = amneziawg_set_signatures(w);
++                if (r < 0)
++                        return log_netdev_error_errno(netdev, r, "Could not set AmneziaWG signatures: %m");
++        }
++
+         for (WireguardPeer *peer_start = w->peers; peer_start || !sent_once; ) {
+                 uint16_t i = 0;
+ 
+                 message = sd_netlink_message_unref(message);
+ 
+-                r = sd_genl_message_new(netdev->manager->genl, WG_GENL_NAME, WG_CMD_SET_DEVICE, &message);
++                r = sd_genl_message_new(netdev->manager->genl,
++                                        netdev->kind == NETDEV_KIND_AMNEZIAWG ? AWG_GENL_NAME : WG_GENL_NAME,
++                                        WG_CMD_SET_DEVICE, &message);
+                 if (r < 0)
+                         return log_netdev_error_errno(netdev, r, "Failed to allocate generic netlink message: %m");
+ 
+@@ -254,7 +346,7 @@ static int wireguard_set_interface(NetDev *netdev) {
+                 if (r < 0)
+                         return log_netdev_error_errno(netdev, r, "Could not append wireguard interface name: %m");
+ 
+-                if (peer_start == w->peers) {
++                if (!sent_once) {
+                         r = sd_netlink_message_append_data(message, WGDEVICE_A_PRIVATE_KEY, &w->private_key, WG_KEY_LEN);
+                         if (r < 0)
+                                 return log_netdev_error_errno(netdev, r, "Could not append wireguard private key: %m");
+@@ -270,6 +362,12 @@ static int wireguard_set_interface(NetDev *netdev) {
+                         r = sd_netlink_message_append_u32(message, WGDEVICE_A_FLAGS, w->flags);
+                         if (r < 0)
+                                 return log_netdev_error_errno(netdev, r, "Could not append wireguard flags: %m");
++
++                        if (netdev->kind == NETDEV_KIND_AMNEZIAWG) {
++                                r = amneziawg_append_parameters(w, message);
++                                if (r < 0)
++                                        return log_netdev_error_errno(netdev, r, "Could not append AmneziaWG parameters: %m");
++                        }
+                 }
+ 
+                 r = sd_netlink_message_open_container(message, WGDEVICE_A_PEERS);
+@@ -292,10 +390,12 @@ static int wireguard_set_interface(NetDev *netdev) {
+                 if (r < 0)
+                         return log_netdev_error_errno(netdev, r, "Could not close wireguard container: %m");
+ 
+-                r = sd_netlink_send(netdev->manager->genl, message, &serial);
++                r = netlink_call_async(netdev->manager->genl, NULL, message, wireguard_set_interface_handler,
++                                       netdev_destroy_callback, netdev);
+                 if (r < 0)
+                         return log_netdev_error_errno(netdev, r, "Could not set wireguard device: %m");
+ 
++                netdev_ref(netdev);
+                 sent_once = true;
+         }
+ 
+@@ -364,7 +464,9 @@ static int wireguard_peer_resolve_handler(
+                                 continue;
+ 
+                         memcpy(&peer->endpoint, ai->ai_addr, ai->ai_addrlen);
+-                        (void) wireguard_set_interface(netdev);
++                        r = wireguard_set_interface(netdev);
++                        if (r < 0)
++                                netdev_enter_failed(netdev);
+                         peer->n_retries = 0;
+                         found = true;
+                         break;
+@@ -446,9 +548,16 @@ static void wireguard_resolve_endpoints(NetDev *netdev) {
+ }
+ 
+ static int netdev_wireguard_post_create(NetDev *netdev, Link *link) {
++        int r;
++
+         assert(WIREGUARD(netdev));
+ 
+-        (void) wireguard_set_interface(netdev);
++        r = wireguard_set_interface(netdev);
++        if (r < 0) {
++                netdev_enter_failed(netdev);
++                return r;
++        }
++
+         wireguard_resolve_endpoints(netdev);
+         return 0;
+ }
+@@ -506,7 +615,7 @@ static int wireguard_decode_key_and_warn(
+ 
+         if (isempty(rvalue)) {
+                 memzero(ret, WG_KEY_LEN);
+-                return 0;
++                return 1;
+         }
+ 
+         cred_name = startswith(rvalue, "@");
+@@ -540,7 +649,7 @@ static int wireguard_decode_key_and_warn(
+         }
+ 
+         memcpy(ret, key, WG_KEY_LEN);
+-        return 0;
++        return 1;
+ }
+ 
+ int config_parse_wireguard_private_key(
+@@ -556,8 +665,15 @@ int config_parse_wireguard_private_key(
+                 void *userdata) {
+ 
+         Wireguard *w = WIREGUARD(data);
++        int r;
+ 
+-        return wireguard_decode_key_and_warn(rvalue, w->private_key, unit, filename, line, lvalue);
++        r = wireguard_decode_key_and_warn(rvalue,
++                                          streq(lvalue, "HeaderProtectionKey") ? w->header_protection_key : w->private_key,
++                                          unit, filename, line, lvalue);
++        if (r > 0 && streq(lvalue, "HeaderProtectionKey"))
++                w->header_protection_key_set = !isempty(rvalue);
++
++        return r;
+ }
+ 
+ int config_parse_wireguard_private_key_file(
+@@ -574,9 +690,10 @@ int config_parse_wireguard_private_key_file(
+ 
+         Wireguard *w = WIREGUARD(data);
+         _cleanup_free_ char *path = NULL;
++        char **key_file = streq(lvalue, "HeaderProtectionKeyFile") ? &w->header_protection_key_file : &w->private_key_file;
+ 
+         if (isempty(rvalue)) {
+-                w->private_key_file = mfree(w->private_key_file);
++                *key_file = mfree(*key_file);
+                 return 0;
+         }
+ 
+@@ -587,7 +704,68 @@ int config_parse_wireguard_private_key_file(
+         if (path_simplify_and_warn(path, PATH_CHECK_ABSOLUTE|PATH_CHECK_NON_API_VFS, unit, filename, line, lvalue) < 0)
+                 return 0;
+ 
+-        return free_and_replace(w->private_key_file, path);
++        return free_and_replace(*key_file, path);
++}
++
++int config_parse_amneziawg_parameter(
++                const char *unit,
++                const char *filename,
++                unsigned line,
++                const char *section,
++                unsigned section_line,
++                const char *lvalue,
++                int ltype,
++                const char *rvalue,
++                void *data,
++                void *userdata) {
++
++        Wireguard *w = WIREGUARD(data);
++        unsigned lower, upper;
++        uint64_t value;
++        int r;
++
++        assert(ltype >= AWGDEVICE_A_JC && ltype <= AWGDEVICE_A_MAX);
++
++        if (isempty(rvalue)) {
++                unsigned h = ltype - AWGDEVICE_A_H1 + 1;
++
++                w->amnezia_parameters[ltype] = ltype >= AWGDEVICE_A_H1 && ltype <= AWGDEVICE_A_H4 ?
++                        (uint64_t) h << 32 | h : 0;
++                return 0;
++        }
++
++        if (IN_SET(ltype, AWGDEVICE_A_RANDOM_TRAILERS, AWGDEVICE_A_DISABLE_COOKIES)) {
++                r = parse_boolean(rvalue);
++                if (r < 0)
++                        goto invalid;
++                value = r;
++        } else if ((ltype >= AWGDEVICE_A_H1 && ltype <= AWGDEVICE_A_H4) ||
++                   (ltype >= AWGDEVICE_A_CONTENT_PADDING_ADDITION && ltype <= AWGDEVICE_A_MAX_HANDSHAKE_ATTEMPTS)) {
++                r = parse_range(rvalue, &lower, &upper);
++                if (r < 0)
++                        goto invalid;
++                if (lower > upper || (ltype >= AWGDEVICE_A_CONTENT_PADDING_ADDITION && upper > UINT16_MAX)) {
++                        r = -ERANGE;
++                        goto invalid;
++                }
++
++                value = (uint64_t) upper << (ltype >= AWGDEVICE_A_H1 && ltype <= AWGDEVICE_A_H4 ? 32 : 16) | lower;
++        } else {
++                uint16_t n;
++
++                r = safe_atou16(rvalue, &n);
++                if (r < 0)
++                        goto invalid;
++                value = n;
++        }
++
++        w->amnezia_parameters[ltype] = value;
++        return 0;
++
++invalid:
++        log_syntax(unit, LOG_WARNING, filename, line, r,
++                   "Invalid %s= value, ignoring assignment: %s", lvalue, rvalue);
++        return 0;
+ }
+ 
+ int config_parse_wireguard_peer_key(
+@@ -877,18 +1055,24 @@ int config_parse_wireguard_keepalive(
+ 
+         Wireguard *w = WIREGUARD(data);
+         _cleanup_(wireguard_peer_free_or_set_invalidp) WireguardPeer *peer = NULL;
+-        uint16_t keepalive = 0;
++        unsigned lower = 0, upper = 0;
+         int r;
+ 
+         r = wireguard_peer_new_static(w, filename, section_line, &peer);
+         if (r < 0)
+                 return log_oom();
+ 
+-        if (streq(rvalue, "off"))
+-                keepalive = 0;
+-        else {
+-                r = safe_atou16(rvalue, &keepalive);
+-                if (r < 0) {
++        if (!streq(rvalue, "off")) {
++                if (NETDEV(w)->kind == NETDEV_KIND_AMNEZIAWG)
++                        r = parse_range(rvalue, &lower, &upper);
++                else {
++                        uint16_t keepalive;
++
++                        r = safe_atou16(rvalue, &keepalive);
++                        if (r >= 0)
++                                lower = upper = keepalive;
++                }
++                if (r < 0 || lower > upper || upper > UINT16_MAX) {
+                         log_syntax(unit, LOG_WARNING, filename, line, r,
+                                    "Failed to parse \"%s\" as keepalive interval (range 0–65535), ignoring assignment: %m",
+                                    rvalue);
+@@ -896,7 +1080,8 @@ int config_parse_wireguard_keepalive(
+                 }
+         }
+ 
+-        peer->persistent_keepalive_interval = keepalive;
++        peer->persistent_keepalive_interval = lower;
++        peer->persistent_keepalive_interval_max = upper;
+ 
+         TAKE_PTR(peer);
+         return 0;
+@@ -1073,6 +1258,8 @@ static void wireguard_init(NetDev *netdev) {
+         Wireguard *w = WIREGUARD(netdev);
+ 
+         w->flags = WGDEVICE_F_REPLACE_PEERS;
++        for (unsigned i = 0; i < 4; i++)
++                w->amnezia_parameters[AWGDEVICE_A_H1 + i] = (uint64_t) (i + 1) << 32 | (i + 1);
+ }
+ 
+ static void wireguard_done(NetDev *netdev) {
+@@ -1080,6 +1267,10 @@ static void wireguard_done(NetDev *netdev) {
+ 
+         explicit_bzero_safe(w->private_key, WG_KEY_LEN);
+         free(w->private_key_file);
++        explicit_bzero_safe(w->header_protection_key, sizeof(w->header_protection_key));
++        free(w->header_protection_key_file);
++        FOREACH_ELEMENT(signature, w->amnezia_signatures)
++                free(*signature);
+ 
+         hashmap_free(w->peers_by_section);
+ 
+@@ -1195,6 +1386,47 @@ static int wireguard_read_default_key_cred(NetDev *netdev, const char *filename)
+         return 0;
+ }
+ 
++static int amneziawg_verify(Wireguard *w) {
++        NetDev *netdev = NETDEV(w);
++        uint64_t headers[4];
++        int r;
++
++        r = wireguard_read_key_file(w->header_protection_key_file, w->header_protection_key);
++        if (r < 0)
++                return log_netdev_error_errno(netdev, r,
++                                              "Failed to read header protection key from '%s', ignoring network device: %m",
++                                              w->header_protection_key_file);
++        if (w->header_protection_key_file)
++                w->header_protection_key_set = true;
++
++        if (w->amnezia_parameters[AWGDEVICE_A_JMIN] > w->amnezia_parameters[AWGDEVICE_A_JMAX])
++                return log_netdev_error_errno(netdev, SYNTHETIC_ERRNO(EINVAL),
++                                              "Jmin= exceeds Jmax=, ignoring network device.");
++
++        FOREACH_ELEMENT(header, headers) {
++                unsigned i = header - headers;
++
++                *header = w->amnezia_parameters[AWGDEVICE_A_H1 + i];
++        }
++
++        for (unsigned i = 0; i < ELEMENTSOF(headers); i++)
++                for (unsigned j = i + 1; j < ELEMENTSOF(headers); j++)
++                        if ((uint32_t) headers[i] <= headers[j] >> 32 && (uint32_t) headers[j] <= headers[i] >> 32)
++                                return log_netdev_error_errno(netdev, SYNTHETIC_ERRNO(EINVAL),
++                                                              "H%u= and H%u= overlap, ignoring network device.", i + 1, j + 1);
++
++        if (w->header_protection_key_set) {
++                int i;
++
++                FOREACH_ARGUMENT(i, AWGDEVICE_A_S1, AWGDEVICE_A_S2, AWGDEVICE_A_S3, AWGDEVICE_A_S4)
++                        if (w->amnezia_parameters[i] < 12)
++                                return log_netdev_error_errno(netdev, SYNTHETIC_ERRNO(EINVAL),
++                                                              "HeaderProtectionKey= requires S1= through S4= to be at least 12, ignoring network device.");
++        }
++
++        return 0;
++}
++
+ static int wireguard_verify(NetDev *netdev, const char *filename) {
+         Wireguard *w = WIREGUARD(netdev);
+         int r;
+@@ -1211,6 +1443,12 @@ static int wireguard_verify(NetDev *netdev, const char *filename) {
+                         return r;
+         }
+ 
++        if (netdev->kind == NETDEV_KIND_AMNEZIAWG) {
++                r = amneziawg_verify(w);
++                if (r < 0)
++                        return r;
++        }
++
+         LIST_FOREACH(peers, peer, w->peers) {
+                 if (wireguard_peer_verify(peer) < 0) {
+                         wireguard_peer_free(peer);
+@@ -1271,3 +1509,15 @@ const NetDevVTable wireguard_vtable = {
+         .iftype = ARPHRD_NONE,
+         .keep_existing = true,
+ };
++
++const NetDevVTable amneziawg_vtable = {
++        .object_size = sizeof(Wireguard),
++        .sections = NETDEV_COMMON_SECTIONS "WireGuard\0WireGuardPeer\0AmneziaWG\0",
++        .post_create = netdev_wireguard_post_create,
++        .init = wireguard_init,
++        .done = wireguard_done,
++        .create_type = NETDEV_CREATE_INDEPENDENT,
++        .config_verify = wireguard_verify,
++        .iftype = ARPHRD_NONE,
++        .keep_existing = true,
++};
+diff --git a/src/network/netdev/wireguard.h b/src/network/netdev/wireguard.h
+index 4feb9c42a7..b9c900c556 100644
+--- a/src/network/netdev/wireguard.h
++++ b/src/network/netdev/wireguard.h
+@@ -2,6 +2,7 @@
+ 
+ #pragma once
+ 
++#include <linux/amneziawg.h>
+ #include <linux/wireguard.h>
+ 
+ #include "in-addr-util.h"
+@@ -27,6 +28,7 @@ typedef struct WireguardPeer {
+         char *preshared_key_file;
+         uint32_t flags;
+         uint16_t persistent_keepalive_interval;
++        uint16_t persistent_keepalive_interval_max;
+ 
+         union sockaddr_union endpoint;
+         char *endpoint_host;
+@@ -61,11 +63,27 @@ typedef struct Wireguard {
+         Set *routes;
+         uint32_t route_table;
+         uint32_t route_priority;
++
++        /* Indexed by netlink attribute; ranges pack the upper bound above the lower bound. */
++        uint64_t amnezia_parameters[AWGDEVICE_A_MAX + 1];
++        char *amnezia_signatures[5];
++        uint8_t header_protection_key[WG_KEY_LEN];
++        char *header_protection_key_file;
++        bool header_protection_key_set;
+ } Wireguard;
+ 
+-DEFINE_NETDEV_CAST(WIREGUARD, Wireguard);
++static inline Wireguard* WIREGUARD(NetDev *netdev) {
++        assert(netdev);
++        assert(IN_SET(netdev->kind, NETDEV_KIND_WIREGUARD, NETDEV_KIND_AMNEZIAWG));
++        assert(netdev->state < _NETDEV_STATE_MAX);
++
++        return (Wireguard*) netdev;
++}
++
+ extern const NetDevVTable wireguard_vtable;
++extern const NetDevVTable amneziawg_vtable;
+ 
++CONFIG_PARSER_PROTOTYPE(config_parse_amneziawg_parameter);
+ CONFIG_PARSER_PROTOTYPE(config_parse_wireguard_allowed_ips);
+ CONFIG_PARSER_PROTOTYPE(config_parse_wireguard_endpoint);
+ CONFIG_PARSER_PROTOTYPE(config_parse_wireguard_listen_port);
+diff --git a/src/network/networkd-address.c b/src/network/networkd-address.c
+index 9707872bff..6225b91373 100644
+--- a/src/network/networkd-address.c
++++ b/src/network/networkd-address.c
+@@ -440,8 +440,8 @@ static int address_get_broadcast(const Address *a, Link *link, struct in_addr *r
+         if (a->set_broadcast == 0)
+                 goto finalize;
+ 
+-        /* For wireguard interfaces, broadcast is disabled by default. */
+-        if (a->set_broadcast < 0 && streq_ptr(link->kind, "wireguard"))
++        /* For WireGuard and AmneziaWG interfaces, broadcast is disabled by default. */
++        if (a->set_broadcast < 0 && STRPTR_IN_SET(link->kind, "wireguard", "amneziawg"))
+                 goto finalize;
+ 
+         /* If the main address is null, e.g. Address=0.0.0.0/24, the broadcast address will be automatically
+@@ -2142,7 +2142,7 @@ static int config_parse_broadcast(
+ 
+         if (isempty(rvalue)) {
+                 /* The broadcast address will be calculated based on Address=, and set if the link is
+-                 * not a wireguard interface. */
++                 * not a WireGuard or AmneziaWG interface. */
+                 address->broadcast = (struct in_addr) {};
+                 address->set_broadcast = -1;
+                 return 1;
+diff --git a/src/network/networkd-route.c b/src/network/networkd-route.c
+index 3a554075d9..ab561723f7 100644
+--- a/src/network/networkd-route.c
++++ b/src/network/networkd-route.c
+@@ -1066,7 +1066,7 @@ static int link_request_wireguard_routes(Link *link, bool only_ipv4) {
+ 
+         assert(link);
+ 
+-        if (!link->netdev || link->netdev->kind != NETDEV_KIND_WIREGUARD)
++        if (!link->netdev || !IN_SET(link->netdev->kind, NETDEV_KIND_WIREGUARD, NETDEV_KIND_AMNEZIAWG))
+                 return 0;
+ 
+         Wireguard *w = WIREGUARD(link->netdev);
+@@ -1618,7 +1618,7 @@ int link_drop_routes(Link *link, bool only_static) {
+                 }
+ 
+                 /* Also unmark routes requested in .netdev file. */
+-                if (other->netdev && other->netdev->kind == NETDEV_KIND_WIREGUARD) {
++                if (other->netdev && IN_SET(other->netdev->kind, NETDEV_KIND_WIREGUARD, NETDEV_KIND_AMNEZIAWG)) {
+                         Wireguard *w = WIREGUARD(other->netdev);
+ 
+                         SET_FOREACH(route, w->routes) {
+diff --git a/test/fuzz/fuzz-netdev-parser/amneziawg.netdev b/test/fuzz/fuzz-netdev-parser/amneziawg.netdev
+new file mode 100644
+index 0000000000..eec31172dc
+--- /dev/null
++++ b/test/fuzz/fuzz-netdev-parser/amneziawg.netdev
+@@ -0,0 +1,54 @@
++[NetDev]
++Name=awg99
++Kind=amneziawg
++
++[WireGuard]
++PrivateKey=EEGlnEPYJV//kbvvIqxKkQwOiS+UENyPncC4bF46ong=
++ListenPort=51822
++RouteTable=1234
++
++[AmneziaWG]
++Jc=65536
++Jc=-1
++Jc=
++Jc=4
++Jmin=40
++Jmax=80
++S1=12
++S2=13
++S3=14
++S4=15
++H1=4294967296
++H1=200-100
++H1=1-2-3
++H1=
++H1=100-200
++H2=300
++H3=400-500
++H4=4294967295
++I1=<b 0x01020304><r 16>
++I2=<b 0x0506>
++I3=<r 8>
++I4=<rc 4>
++I5=<rd 4>
++HeaderProtectionKey=invalid
++HeaderProtectionKey=@network.wireguard.amneziawg.header-protection
++HeaderProtectionKeyFile=relative-path
++HeaderProtectionKeyFile=/run/credentials/systemd-networkd.service/header-protection-key
++HeaderProtectionKeyFile=
++ContentPaddingAddition=16-32
++RekeyAfterTime=120-140
++RekeyTimeout=65536
++RekeyTimeout=5
++RejectAfterTime=180-200
++KeepaliveTimeout=10-15
++MaxHandshakeAttempts=1-2-3
++MaxHandshakeAttempts=18
++RandomTrailers=invalid
++RandomTrailers=yes
++DisableCookies=no
++
++[WireGuardPeer]
++PublicKey=RDf+LSpeEre7YEIKaxg+wbpsNV7du+ktR99uBEtIiCA=
++AllowedIPs=192.168.26.0/24
++PersistentKeepalive=20-30
+diff --git a/test/test-network/conf/25-amneziawg.netdev b/test/test-network/conf/25-amneziawg.netdev
+new file mode 100644
+index 0000000000..f839ea7b1a
+--- /dev/null
++++ b/test/test-network/conf/25-amneziawg.netdev
+@@ -0,0 +1,50 @@
++# SPDX-License-Identifier: LGPL-2.1-or-later
++[NetDev]
++Name=awg99
++Kind=amneziawg
++
++[WireGuard]
++PrivateKey=EEGlnEPYJV//kbvvIqxKkQwOiS+UENyPncC4bF46ong=
++ListenPort=51822
++RouteTable=1234
++RouteMetric=123
++
++[AmneziaWG]
++Jc=4
++Jmin=40
++Jmax=80
++S1=12
++S2=13
++S3=14
++S4=15
++H1=100-200
++H2=300
++H3=400-500
++H4=4294967295
++I1=<b 0x01020304><r 16>
++I2=<b 0x0506>
++I3=<r 8>
++I4=<rc 4>
++I5=<rd 4>
++HeaderProtectionKey=@network.wireguard.amneziawg.header-protection
++ContentPaddingAddition=16-32
++RekeyAfterTime=120-140
++RekeyTimeout=5
++RejectAfterTime=180-200
++KeepaliveTimeout=10-15
++MaxHandshakeAttempts=18
++RandomTrailers=yes
++DisableCookies=no
++
++# Invalid assignments must not replace the valid values above.
++Jc=65536
++H1=4294967296
++H2=200-100
++RekeyTimeout=65536
++MaxHandshakeAttempts=1-2-3
++RandomTrailers=invalid
++
++[WireGuardPeer]
++PublicKey=RDf+LSpeEre7YEIKaxg+wbpsNV7du+ktR99uBEtIiCA=
++AllowedIPs=192.168.26.0/24,fd31:bf08:57cb::/48
++PersistentKeepalive=20-30
+diff --git a/test/test-network/conf/25-amneziawg.network b/test/test-network/conf/25-amneziawg.network
+new file mode 100644
+index 0000000000..f7351358ca
+--- /dev/null
++++ b/test/test-network/conf/25-amneziawg.network
+@@ -0,0 +1,8 @@
++# SPDX-License-Identifier: LGPL-2.1-or-later
++[Match]
++Name=awg99
++
++[Network]
++Address=192.168.125.1/24
++LinkLocalAddressing=no
++IPv6AcceptRA=no
+diff --git a/test/test-network/systemd-networkd-tests.py b/test/test-network/systemd-networkd-tests.py
+index c53bddb015..50e830f042 100755
+--- a/test/test-network/systemd-networkd-tests.py
++++ b/test/test-network/systemd-networkd-tests.py
+@@ -2635,6 +2635,97 @@ ReorderHeader=no
+         networkctl()
+         self.wait_online('vxcan99:carrier', 'vxcan-peer:carrier')
+ 
++    @expectedFailureIfModuleIsNotAvailable('amneziawg')
++    @unittest.skipUnless(shutil.which('awg'), 'awg is not available')
++    def test_amneziawg(self):
++        copy_credential(
++            '25-wireguard-preshared-key-peer2-cred.txt',
++            'network.wireguard.amneziawg.header-protection',
++        )
++        copy_network_unit('25-amneziawg.netdev', '25-amneziawg.network', '25-wireguard-private-key.txt')
++        for name, settings in (
++            ('overlap', 'H1=100-200\nH2=200-300\n'),
++            (
++                'short-hpk',
++                'HeaderProtectionKey=6Fsg8XN0DE6aPQgAX4r2oazEYJOGqyHUz3QRH/jCB+I=\n'
++                'S1=11\nS2=12\nS3=12\nS4=12\n',
++            ),
++        ):
++            with open(
++                os.path.join(network_unit_dir, f'25-amneziawg-{name}.netdev'), mode='w', encoding='utf-8'
++            ) as f:
++                f.write(
++                    f'[NetDev]\nName=awg-{name}\nKind=amneziawg\n'
++                    '[WireGuard]\nPrivateKey=EEGlnEPYJV//kbvvIqxKkQwOiS+UENyPncC4bF46ong=\n'
++                    f'[AmneziaWG]\n{settings}'
++                )
++        start_networkd()
++        self.wait_online('awg99:routable')
++        self.check_link_exists('awg-overlap', expected=False)
++        self.check_link_exists('awg-short-hpk', expected=False)
++        self.networkctl_check_unit('awg99', '25-amneziawg', '25-amneziawg')
++        self.wait_route(
++            'awg99', '192.168.26.0/24 proto static scope link metric 123', table='1234', ipv='-4'
++        )
++        self.wait_route('awg99', 'fd31:bf08:57cb::/48 proto static metric 123', table='1234', ipv='-6')
++
++        expected = {
++            'ListenPort': '51822',
++            'PrivateKey': 'EEGlnEPYJV//kbvvIqxKkQwOiS+UENyPncC4bF46ong=',
++            'Jc': '4',
++            'Jmin': '40',
++            'Jmax': '80',
++            'S1': '12',
++            'S2': '13',
++            'S3': '14',
++            'S4': '15',
++            'H1': '100-200',
++            'H2': '300',
++            'H3': '400-500',
++            'H4': '4294967295',
++            'I1': '<b 0x01020304><r 16>',
++            'I2': '<b 0x0506>',
++            'I3': '<r 8>',
++            'I4': '<rc 4>',
++            'I5': '<rd 4>',
++            'HeaderProtectionKey': '6Fsg8XN0DE6aPQgAX4r2oazEYJOGqyHUz3QRH/jCB+I=',
++            'ContentPaddingAddition': '16-32',
++            'RekeyAfterTime': '120-140',
++            'RekeyTimeout': '5',
++            'RejectAfterTime': '180-200',
++            'KeepaliveTimeout': '10-15',
++            'MaxHandshakeAttempts': '18',
++            'RandomTrailers': 'on',
++            'DisableCookies': 'off',
++            'PersistentKeepalive': '20-30',
++        }
++        output = check_output('awg showconf awg99')
++        print(output)
++        for key, value in expected.items():
++            self.assertIn(f'{key} = {value}', output.splitlines())
++
++        with open(os.path.join(network_unit_dir, '25-amneziawg.netdev'), mode='a', encoding='utf-8') as f:
++            f.write(
++                '\n[AmneziaWG]\nJc=5\nH1=1000-2000\nRandomTrailers=no\nDisableCookies=yes\n'
++                'HeaderProtectionKeyFile=/run/systemd/network/25-wireguard-private-key.txt\n'
++            )
++        networkctl_reload()
++        self.wait_online('awg99:routable')
++
++        expected.update(
++            {
++                'Jc': '5',
++                'H1': '1000-2000',
++                'RandomTrailers': 'off',
++                'DisableCookies': 'on',
++                'HeaderProtectionKey': 'CJQUtcS9emY2fLYqDlpSZiE/QJyHkPWr+WHtZLZ90FU=',
++            }
++        )
++        output = check_output('awg showconf awg99')
++        print(output)
++        for key, value in expected.items():
++            self.assertIn(f'{key} = {value}', output.splitlines())
++
+     @expectedFailureIfModuleIsNotAvailable('wireguard')
+     def test_wireguard(self):
+         copy_credential(
