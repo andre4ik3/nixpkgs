@@ -1,6 +1,6 @@
 {
   lib,
-  llvmPackages,
+  llvmPackages_23,
   fetchFromGitHub,
   cmake,
   ninja,
@@ -28,11 +28,21 @@
   libx11,
   xorgproto,
   libxcb,
-  withQt ? true,
+  withQt ? llvmPackages_23.stdenv.hostPlatform.isLinux,
   qt6,
+  withLibraryForwarding ? llvmPackages_23.stdenv.hostPlatform.isLinux,
+  windows,
 }:
 
 let
+  llvmPackages = llvmPackages_23;
+  inherit (llvmPackages.stdenv.hostPlatform) isLinux isWindows;
+
+  dlls = {
+    aarch64 = "wow64fex";
+    arm64ec = "arm64ecfex";
+  };
+
   # Headers required to build the ThunkLibs subtree
   libForwardingInputs = lib.map lib.getInclude [
     alsa-lib
@@ -97,6 +107,10 @@ let
     set(CMAKE_CXX_FLAGS "''${CMAKE_CXX_FLAGS} ''${CLANG_FLAGS}")
   '';
 in
+
+assert withQt -> isLinux;
+assert withLibraryForwarding -> isLinux;
+
 llvmPackages.stdenv.mkDerivation (finalAttrs: {
   pname = "fex";
   version = "2612.1";
@@ -107,7 +121,7 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
     owner = "FEX-Emu";
     repo = "FEX";
     tag = "FEX-${finalAttrs.version}";
-    hash = "sha256-G9SwauE/EIPFmMRYfDWCbAFa2Wyaym0KVXHhOg1T3zU=";
+    hash = "sha256-L6i/d+kBq68C9yMB09hpPcvlieO+siY33WGJUhjexoI=";
 
     leaveDotGit = true;
     postFetch = ''
@@ -118,10 +132,13 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
       git submodule update --init --depth 1 \
         External/Vulkan-Headers \
         External/drm-headers \
+        External/fmt \
+        External/range-v3 \
         External/rpmalloc \
         External/jemalloc_glibc \
         External/vixl \
         External/unordered_dense \
+        External/xxhash  \
         Source/Common/cpp-optparse
 
       find . -name .git -print0 | xargs -0 rm -rf
@@ -137,18 +154,6 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
     substituteInPlace FEXCore/include/git_version.h.in \
       --replace-fail "@GIT_HASH_ARRAY@" "" \
       --replace-fail "@GIT_DESCRIBE_STRING@" "FEX-${finalAttrs.version}"
-
-    substituteInPlace ThunkLibs/GuestLibs/CMakeLists.txt ThunkLibs/HostLibs/CMakeLists.txt \
-      --replace-fail "/usr/include/libdrm" "${devRootFS}/include/libdrm" \
-      --replace-fail "/usr/include/wayland" "${devRootFS}/include/wayland"
-
-    # Add include paths for thunkgen invocation
-    substituteInPlace ThunkLibs/HostLibs/CMakeLists.txt \
-      --replace-fail "-- " "-- $(cat ${llvmPackages.stdenv.cc}/nix-support/libc-cflags) $(cat ${llvmPackages.stdenv.cc}/nix-support/libcxx-cxxflags) ${
-        lib.concatMapStrings (x: "-isystem " + x + "/include ") libForwardingInputs
-      }"
-    substituteInPlace ThunkLibs/GuestLibs/CMakeLists.txt \
-      --replace-fail "-- " "-- $(cat ${llvmPackages.stdenv.cc}/nix-support/libcxx-cxxflags) "
 
     # Disable including current date in manpages
     substituteInPlace FEXCore/Scripts/config_generator.py \
@@ -178,12 +183,27 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
       unittests/ASM/Primary/Primary_63_2.asm \
       unittests/32Bit_ASM/Secondary/07_XX_04.asm \
       unittests/ASM/Secondary/07_XX_04.asm
+  ''
+  + lib.optionalString withLibraryForwarding ''
+    substituteInPlace ThunkLibs/GuestLibs/CMakeLists.txt ThunkLibs/HostLibs/CMakeLists.txt \
+      --replace-fail "/usr/include/libdrm" "${devRootFS}/include/libdrm" \
+      --replace-fail "/usr/include/wayland" "${devRootFS}/include/wayland"
+
+    # Add include paths for thunkgen invocation
+    substituteInPlace ThunkLibs/HostLibs/CMakeLists.txt \
+      --replace-fail "-- " "-- $(cat ${llvmPackages.stdenv.cc}/nix-support/libc-cflags) $(cat ${llvmPackages.stdenv.cc}/nix-support/libcxx-cxxflags) ${
+        lib.concatMapStrings (x: "-isystem " + x + "/include ") libForwardingInputs
+      }"
+    substituteInPlace ThunkLibs/GuestLibs/CMakeLists.txt \
+      --replace-fail "-- " "-- $(cat ${llvmPackages.stdenv.cc}/nix-support/libcxx-cxxflags) "
   '';
 
   nativeBuildInputs = [
     cmake
     ninja
     pkg-config
+  ]
+  ++ lib.optionals isLinux [
     llvmPackages.bintools
     (python3.withPackages (
       pythonPackages: with pythonPackages; [
@@ -192,34 +212,59 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
       ]
     ))
   ]
+  ++ lib.optional isWindows python3
   ++ lib.optional withQt qt6.wrapQtAppsHook;
 
-  buildInputs = [
+  buildInputs = lib.optionals isLinux [
     xxhash
     fmt
     libxml2
     openssl
     range-v3
+  ]
+  ++ lib.optionals isWindows [
+    windows.pthreads
+  ]
+  ++ lib.optionals withLibraryForwarding ([
     pkgsCross64.buildPackages.clang
     pkgsCross32.buildPackages.clang
     libclang
     libllvm
-  ]
-  ++ libForwardingInputs
+  ] ++ libForwardingInputs)
   ++ lib.optionals withQt [
     qt6.qtbase
     qt6.qtdeclarative
   ];
 
   cmakeFlags = [
-    (lib.cmakeFeature "USE_LINKER" "lld")
     (lib.cmakeFeature "OVERRIDE_VERSION" finalAttrs.version)
-    (lib.cmakeBool "BUILD_THUNKS" true)
+    (lib.cmakeBool "BUILD_THUNKS" withLibraryForwarding)
     (lib.cmakeBool "BUILD_FEXCONFIG" withQt)
+  ]
+  ++ lib.optionals isLinux [
+    (lib.cmakeFeature "USE_LINKER" "lld")
+  ]
+  ++ lib.optionals isWindows [
+    # CMake's C++20 module scan runs clang-scan-deps without cc-wrapper's include
+    # paths, and FEX uses no modules
+    (lib.cmakeBool "CMAKE_CXX_SCAN_FOR_MODULES" false)
+    (lib.cmakeBool "FMT_MODULE" false)
+    # Flags from FEX's .github/workflows/wine_build
+    (lib.cmakeBool "BUILD_TESTING" false)
+    (lib.cmakeBool "ENABLE_LTO" false)
+    (lib.cmakeBool "ENABLE_ASSERTIONS" false)
+    (lib.cmakeBool "ENABLE_JEMALLOC_GLIBC_ALLOC" false)
+    (lib.cmakeFeature "TUNE_ARCH" "generic")
+    (lib.cmakeFeature "TUNE_CPU" "none")
+    (lib.cmakeBool "RANGES_NATIVE" false)
+  ]
+  ++ lib.optionals withLibraryForwarding [
     (lib.cmakeFeature "X86_32_TOOLCHAIN_FILE" "${toolchain32}")
     (lib.cmakeFeature "X86_64_TOOLCHAIN_FILE" "${toolchain}")
     (lib.cmakeFeature "X86_DEV_ROOTFS" "${devRootFS}")
   ];
+
+  ninjaFlags = lib.optional isWindows dlls.${llvmPackages.stdenv.hostPlatform.parsed.cpu.name};
 
   strictDeps = true;
 
@@ -228,7 +273,7 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
   # checkPhase by default (so that the check inputs are included) and then
   # manually disable it if we're running on a non-4K pagesize system.
   doCheck = true;
-  preConfigure = ''
+  preConfigure = lib.optionalString isLinux ''
     if [ "$(getconf PAGESIZE)" != "4096" ]; then
       echo "Disabling checkPhase due to non-4K pagesize environment"
       unset doCheck
@@ -271,7 +316,11 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
     description = "Fast usermode x86 and x86-64 emulator for Arm64 Linux";
     homepage = "https://fex-emu.com/";
     changelog = "https://github.com/FEX-Emu/FEX/releases/tag/FEX-${finalAttrs.version}";
-    platforms = [ "aarch64-linux" ];
+    platforms = [
+      "aarch64-linux"
+      "aarch64-windows"
+      "arm64ec-windows"
+    ];
     license = lib.licenses.mit;
     maintainers = with lib.maintainers; [
       andre4ik3
