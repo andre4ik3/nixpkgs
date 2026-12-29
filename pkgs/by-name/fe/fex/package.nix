@@ -1,7 +1,8 @@
 {
   lib,
-  llvmPackages_23,
+  llvmPackages,
   fetchFromGitHub,
+  fetchpatch2,
   cmake,
   ninja,
   pkg-config,
@@ -28,14 +29,13 @@
   libx11,
   xorgproto,
   libxcb,
-  withQt ? llvmPackages_23.stdenv.hostPlatform.isLinux,
+  withQt ? llvmPackages.stdenv.hostPlatform.isLinux,
   qt6,
-  withLibraryForwarding ? llvmPackages_23.stdenv.hostPlatform.isLinux,
+  withLibraryForwarding ? llvmPackages.stdenv.hostPlatform.isLinux,
   windows,
 }:
 
 let
-  llvmPackages = llvmPackages_23;
   inherit (llvmPackages.stdenv.hostPlatform) isLinux isWindows;
 
   dlls = {
@@ -149,6 +149,13 @@ llvmPackages.stdenv.mkDerivation (finalAttrs: {
         External/vixl/test
     '';
   };
+
+  patches = [
+    (fetchpatch2 {
+      url = "https://github.com/FEX-Emu/FEX/commit/b328dc17c592e05fd0ffee95babecd2e001943e4.patch";
+      hash = "sha256-TlrDI1lF+JoprplO5gp48PZ91UEc8e3tvgjATGSt30Y=";
+    })
+  ];
 
   postPatch = ''
     substituteInPlace FEXCore/include/git_version.h.in \
