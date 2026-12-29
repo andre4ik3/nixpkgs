@@ -18,6 +18,7 @@
   llvm-mingw,
   makeBinaryWrapper,
   pkg-config,
+  rcodesign,
   nixosTests,
   pnameSuffix ? "",
   patches,
@@ -119,6 +120,12 @@ stdenv.mkDerivation (
         || echo "loader/$preloader not built, skipping relink."
       done
     '';
+
+    postFixup = ''
+      for app in "$out"/lib/wine/*/wine.app; do
+        rcodesign sign --entitlements-xml-file loader/wine_arm64_entitlements.plist "$app"
+      done
+    '';
   }
   // {
     inherit version src;
@@ -149,7 +156,8 @@ stdenv.mkDerivation (
           [ llvm-mingw ]
         else
           mingwGccs
-      );
+      )
+      ++ lib.optional stdenv.hostPlatform.isDarwin rcodesign;
 
     buildInputs =
       lib.optionals useStaging (
