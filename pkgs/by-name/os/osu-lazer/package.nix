@@ -90,11 +90,23 @@ buildDotnetModule (finalAttrs: {
     (makeDesktopItem {
       desktopName = "osu!";
       name = "osu";
-      exec = "osu!";
+      exec = "osu! %u";
       icon = "osu";
-      comment = "Rhythm is just a *click* away (no score submission or multiplayer, see osu-lazer-bin)";
+      comment = "A free-to-win rhythm game. Rhythm is just a *click* away!";
       type = "Application";
       categories = [ "Game" ];
+      terminal = false;
+      mimeTypes = [
+        "application/x-osu-beatmap-archive"
+        "application/x-osu-skin-archive"
+        "application/x-osu-beatmap"
+        "application/x-osu-storyboard"
+        "application/x-osu-replay"
+        "x-scheme-handler/osu"
+      ];
+      startupWMClass = "osu!";
+      singleMainWindow = true;
+      startupNotify = true;
     })
   ];
 
