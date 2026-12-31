@@ -6,7 +6,8 @@
   dotnetCorePackages,
   makeDesktopItem,
   copyDesktopItems,
-  makeWrapper,
+  desktopToDarwinBundle,
+  imagemagick,
   ffmpeg,
   alsa-lib,
   SDL2,
@@ -20,6 +21,8 @@
   nix-update-script,
   nativeWayland ? false,
 }:
+
+assert nativeWayland -> stdenvNoCC.hostPlatform.isLinux;
 
 buildDotnetModule (finalAttrs: {
   pname = "osu-lazer";
@@ -40,10 +43,14 @@ buildDotnetModule (finalAttrs: {
 
   nativeBuildInputs = [
     copyDesktopItems
-    makeWrapper
+  ]
+  ++ lib.optionals stdenvNoCC.hostPlatform.isDarwin [
+    desktopToDarwinBundle
+    imagemagick
   ];
 
-  runtimeDeps = [
+  # NuGet packages already provide the deps on Darwin
+  runtimeDeps = lib.optionals stdenvNoCC.hostPlatform.isLinux [
     ffmpeg
     alsa-lib
     SDL2
@@ -69,21 +76,39 @@ buildDotnetModule (finalAttrs: {
 
   executables = [ "osu!" ];
 
-  fixupPhase = ''
-    runHook preFixup
+  makeWrapperArgs = [
+    "--set"
+    "OSU_EXTERNAL_UPDATE_PROVIDER"
+    "1"
+  ]
+  ++ lib.optionals nativeWayland [
+    "--set"
+    "SDL_VIDEODRIVER"
+    "wayland"
+  ];
 
-    wrapProgram $out/bin/osu! \
-      ${lib.optionalString nativeWayland "--set SDL_VIDEODRIVER wayland"} \
-      --set OSU_EXTERNAL_UPDATE_PROVIDER 1
+  postInstall = ''
+    install -D ./assets/lazer.png $out/share/icons/hicolor/1024x1024/apps/osu.png
 
-    for i in 16 32 48 64 96 128 256 512 1024; do
-      install -D ./assets/lazer.png $out/share/icons/hicolor/''${i}x$i/apps/osu.png
-    done
+    ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+      for i in 16 32 128 256 512; do
+        iconDir="$out/share/icons/hicolor/''${i}x$i"
+        mkdir -p "$iconDir/apps" "$iconDir@2/apps"
+        magick assets/lazer.png -resize "$i" "$iconDir/apps/osu.png"
+        magick assets/lazer.png -resize "$((i * 2))" "$iconDir@2/apps/osu.png"
+      done
+    ''}
 
-    ln -sft $out/lib/${finalAttrs.pname} ${SDL2}/lib/libSDL2${stdenvNoCC.hostPlatform.extensions.sharedLibrary}
-    ln -sft $out/lib/${finalAttrs.pname} ${sdl3}/lib/libSDL3${stdenvNoCC.hostPlatform.extensions.sharedLibrary}
+    ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
+      ln -sft $out/lib/${finalAttrs.pname} ${SDL2}/lib/libSDL2${stdenvNoCC.hostPlatform.extensions.sharedLibrary}
+      ln -sft $out/lib/${finalAttrs.pname} ${sdl3}/lib/libSDL3${stdenvNoCC.hostPlatform.extensions.sharedLibrary}
+    ''}
+  '';
 
-    runHook postFixup
+  # bundleid cannot have exclamation mark in it on Darwin
+  postFixup = lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+    substituteInPlace "$out/Applications/osu!.app/Contents/Info.plist" \
+      --replace-fail 'org.nixos.osu!' 'org.nixos.osu-lazer'
   '';
 
   desktopItems = [
@@ -131,6 +156,7 @@ buildDotnetModule (finalAttrs: {
       Guanran928
     ];
     platforms = [
+      "aarch64-darwin"
       "aarch64-linux"
       "x86_64-linux"
     ];
